@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>STRANGER</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#090909">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="STRANGER">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<section class="page" id="p-home">
+  <div class="pad stack" style="justify-content:center">
+    <div style="margin-bottom:8px">
+      <h1 class="logo">STRANGER</h1>
+      <p class="sub">익명으로 만나는 1:1 대화</p>
+    </div>
+
+    <div id="v-blocked" class="stack hide">
+      <div class="card"><h3>이용할 수 없는 계정이에요</h3><ul><li>관리자에게 문의해 주세요</li></ul></div>
+    </div>
+
+    <div id="v-start" class="stack hide">
+      <button class="start" id="start">START!</button>
+      <p class="sub" style="text-align:center;margin:0"><span class="dot"></span>지금 접속 중 <b class="online">0</b>명</p>
+      <div class="card">
+        <h3>안전하게 이용하세요</h3>
+        <ul>
+          <li>서로 이름은 매번 새로 만들어지는 랜덤 닉네임이에요</li>
+          <li>위치, 사진, 파일, 연락처는 주고받을 수 없어요</li>
+          <li>언제든 신고하거나 차단할 수 있어요</li>
+        </ul>
+      </div>
+    </div>
+    <p class="err" id="homeErr" style="text-align:center"></p>
+    <a href="#admin" class="link" style="text-align:center;color:#8a8a8a;font-size:13px">관리자</a>
+  </div>
+</section>
+
+<section class="page" id="p-wait">
+  <div class="center">
+    <div class="ring"><i></i><i></i><i></i><b></b></div>
+    <div class="nick">상대를 찾는 중이에요</div>
+    <p class="sub" style="margin:0">다른 사람이 들어올 때까지 대기열에서 기다려요</p>
+    <div class="sub" style="margin:0"><span class="dot"></span>지금 접속 중 <b class="online">0</b>명</div>
+    <button id="cancel" style="margin-top:8px">대기 취소</button>
+  </div>
+</section>
+
+<section class="page" id="p-chat">
+  <div class="top">
+    <div class="who"><b id="peerNick">—</b><span><span class="dot"></span>접속 중 <span class="online">0</span>명</span></div>
+    <div class="acts"><button id="bReport">신고</button><button id="bBlock">차단</button></div>
+  </div>
+  <div class="msgs" id="msgs"></div>
+  <div class="hint">위치·사진·파일·연락처는 공유할 수 없어요</div>
+  <div class="compose">
+    <input id="msgIn" placeholder="메시지를 입력하세요" autocomplete="off" maxlength="500" aria-label="메시지">
+    <button class="btn-main" id="send">보내기</button>
+  </div>
+  <div class="bar"><button class="end" id="bEnd">대화 종료</button></div>
+</section>
+
+<section class="page" id="p-done">
+  <div class="center">
+    <h1 class="logo" style="font-size:28px">대화가 종료되었어요</h1>
+    <p class="sub" id="doneMsg"></p>
+    <p class="sub" style="margin:0">새 대화는 홈에서 START를 눌러야 시작돼요.</p>
+    <button class="btn-main" id="doneHome" style="width:100%;max-width:280px">홈으로</button>
+  </div>
+</section>
+
+<section class="page" id="p-admin">
+  <div id="alogin" class="pad stack" style="justify-content:center">
+    <h1 class="logo" style="font-size:28px">관리자 로그인</h1>
+    <input id="aid" placeholder="관리자 아이디" autocomplete="username" autocapitalize="none" aria-label="관리자 아이디">
+    <input id="apw" type="password" placeholder="비밀번호" autocomplete="current-password" aria-label="비밀번호">
+    <p class="err" id="aErr"></p>
+    <button class="btn-main" id="aBtn">로그인</button>
+    <button class="link" id="aHome">홈으로 돌아가기</button>
+  </div>
+  <div id="adash" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0">
+    <div class="top"><div class="who"><b>관리자 대시보드</b><span>STRANGER</span></div><div class="acts"><button id="aOut">로그아웃</button></div></div>
+    <div class="tabs" id="tabs">
+      <button class="on" data-t="reports">신고</button><button data-t="rooms">활성 방</button><button data-t="users">회원</button>
+    </div>
+    <div class="pad">
+      <div class="stats">
+        <div><b id="stRooms">0</b><span>활성 방</span></div><div><b id="stQueue">0</b><span>대기 중</span></div><div><b id="stOnline">0</b><span>접속 중</span></div>
+      </div>
+      <div class="stack" id="alist"></div>
+    </div>
+  </div>
+</section>
+
+<div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>
