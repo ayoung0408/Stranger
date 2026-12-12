@@ -1,0 +1,9 @@
+{
+  "name": "stranger",
+  "version": "1.0.0",
+  "private": true,
+  "description": "STRANGER - 승인된 회원끼리 익명 1:1 채팅",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "engines": { "node": ">=18" }
+}

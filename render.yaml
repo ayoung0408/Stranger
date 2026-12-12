@@ -1,0 +1,20 @@
+# Render 배포 설정 (유료 플랜 + 디스크: 재시작해도 차단·신고 기록 유지)
+services:
+  - type: web
+    name: stranger
+    runtime: node
+    plan: starter
+    buildCommand: "echo no build"
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /data
+    disk:
+      name: stranger-data
+      mountPath: /data
+      sizeGB: 1
