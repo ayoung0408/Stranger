@@ -1,2 +1,0 @@
-# Stranger
-랜챗
