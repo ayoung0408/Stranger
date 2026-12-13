@@ -120,9 +120,9 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
-    if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+    if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok v2'); }
     if (req.method === 'GET' && STATIC[p]) {
-      return fs.readFile(staticPath(STATIC[p][0]), (e, d) => { if (e) return json(res, 500, { error: '파일을 읽지 못했어요' }); res.writeHead(200, { 'Content-Type': STATIC[p][1] }); res.end(d); });
+      return fs.readFile(staticPath(STATIC[p][0]), (e, d) => { if (e) { console.error('[STRANGER] 파일 읽기 실패:', staticPath(STATIC[p][0]), e.code); return json(res, 500, { error: '파일을 읽지 못했어요' }); } res.writeHead(200, { 'Content-Type': STATIC[p][1] }); res.end(d); });
     }
     if (!p.startsWith('/api/')) return json(res, 404, { error: '없는 페이지예요' });
 
