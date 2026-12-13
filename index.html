@@ -61,6 +61,7 @@
     <div class="who"><b id="peerNick">—</b><span><span class="dot"></span>접속 중 <span class="online">0</span>명</span></div>
     <div class="acts"><button id="bReport">신고</button><button id="bBlock">차단</button></div>
   </div>
+  <div class="watchbar hide" id="watchBar" role="status"><i></i>관리자가 이 대화를 확인하고 있어요</div>
   <div class="msgs" id="msgs"></div>
   <div class="hint">위치·사진·파일·연락처는 공유할 수 없어요 · <span id="retHint">안전을 위해 관리자가 대화를 확인할 수 있어요</span></div>
   <div class="compose">
@@ -101,6 +102,16 @@
     </div>
   </div>
 </section>
+
+<div class="viewer" id="viewer">
+  <div class="top">
+    <button id="vBack" aria-label="뒤로">←</button>
+    <div class="who" style="flex:1;text-align:center"><b id="vTitle">—</b><span id="vState"></span></div>
+    <button class="btn-danger" id="vEnd" style="padding:8px 12px;font-size:13px">강제 종료</button>
+  </div>
+  <div class="msgs" id="vMsgs"></div>
+  <div class="vfoot" id="vFoot"></div>
+</div>
 
 <div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast" role="status"></div>

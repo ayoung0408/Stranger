@@ -83,7 +83,7 @@ setInterval(() => { for (const set of streams.values()) for (const r of set) r.w
 
 function roomView(user) {
   const room = rooms.get(userRoom.get(user)); if (!room) return null;
-  return { me: room.nick[user], peer: room.nick[room.users.find(u => u !== user)], log: room.log.map(m => ({ from: m.u === user ? 'me' : 'peer', text: m.t, ts: m.ts })) };
+  return { watching: !!(room.watchers && room.watchers.size), me: room.nick[user], peer: room.nick[room.users.find(u => u !== user)], log: room.log.map(m => ({ from: m.u === user ? 'me' : 'peer', text: m.t, ts: m.ts })) };
 }
 function stateOf(user) {
   const u = db.users[user];

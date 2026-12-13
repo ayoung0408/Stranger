@@ -55,11 +55,7 @@ function connect() {
   es.addEventListener('matched', function (e) { var d = JSON.parse(e.data); endedReason = null; me.mode = 'room'; me.room = { me: d.me, peer: d.peer, log: [] }; render(); });
   es.addEventListener('message', function (e) { var d = JSON.parse(e.data); addMsg(d.from === 'me' ? 'me' : 'them', d.text); });
   es.addEventListener('ended', function (e) { endedReason = JSON.parse(e.data).reason; me.mode = 'idle'; me.room = null; render(); });
-  es.addEventListener('admin', function (e) {
-    var d = JSON.parse(e.data), box = $('#msgs');
-    if (!$('#p-chat').classList.contains('on')) return;
-    box.appendChild(el('div', 'sys', d.watching ? '관리자가 이 대화를 확인하고 있어요' : '관리자가 확인을 마쳤어요')); box.scrollTop = box.scrollHeight;
-  });
+  es.addEventListener('admin', function (e) { $('#watchBar').classList.toggle('hide', !JSON.parse(e.data).watching); });
   es.addEventListener('kicked', function () { if (es) es.close(); me = { username: 'x', status: 'suspended' }; render(); });
 }
 function boot() {
@@ -83,6 +79,7 @@ function addMsg(w, t) { var d = el('div', 'm ' + w, t); var box = $('#msgs'); bo
 function enterChat() {
   if ($('#msgs').getAttribute('data-nick') === me.room.me + '|' + me.room.peer && $('#p-chat').classList.contains('on')) return;
   $('#peerNick').textContent = me.room.peer;
+  $('#watchBar').classList.toggle('hide', !me.room.watching);
   var box = $('#msgs'); box.innerHTML = ''; box.setAttribute('data-nick', me.room.me + '|' + me.room.peer);
   box.appendChild(el('div', 'sys', '이번 대화에서 내 이름은 ' + me.room.me + '이에요'));
   (me.room.log || []).forEach(function (m) { addMsg(m.from === 'me' ? 'me' : 'them', m.text); });
@@ -143,28 +140,52 @@ $('#tabs').addEventListener('click', function (e) {
 var statusKo = { approved: '승인', pending: '대기', suspended: '정지' };
 function fmt(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
 function act(path, body) { api(path, body).then(function (d) { if (!d._ok) toast(d.error || '실패했어요'); showAdmin(); }); }
+/* 관전·지난 대화 화면 (카톡 스타일: 첫 번째 참가자는 오른쪽, 두 번째는 왼쪽) */
+var vr = null;
+function closeViewer() { if (wes) { wes.close(); wes = null; } $('#viewer').classList.remove('on'); }
+function openViewer(live, id) {
+  vr = { last: null, day: '', right: null };
+  $('#vMsgs').innerHTML = ''; $('#vTitle').textContent = '불러오는 중…'; $('#vState').textContent = live ? '실시간 관전 중' : '종료된 대화';
+  $('#vEnd').classList.toggle('hide', !live);
+  $('#vFoot').textContent = live ? '읽기 전용 · 관전 중이라는 알림이 이용자 화면에 표시돼요' : '읽기 전용 · 열람 기록이 남아요';
+  $('#vEnd').onclick = function () { act('/api/admin/room', { id: id }); };
+  $('#viewer').classList.add('on');
+}
+function vHead(users) { vr.right = users[0].nick; $('#vTitle').textContent = users[0].nick + ' · ' + users[1].nick; }
+function vAdd(nick, t, ts) {
+  var box = $('#vMsgs'), side = nick === vr.right ? 'me' : 'them', d = new Date(ts);
+  var day = (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  if (day !== vr.day) { vr.day = day; vr.last = null; box.appendChild(el('div', 'sys', day)); }
+  var first = vr.last !== nick; vr.last = nick;
+  var row = el('div', 'vrow ' + side + (first ? ' first' : '')), line = el('div', 'vline'), col = el('div', 'vcol');
+  var b = el('div', 'm ' + (side === 'me' ? 'me' : 'them'), t), tm = el('span', 'vtime', ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2));
+  if (side === 'me') { line.appendChild(tm); line.appendChild(b); } else { line.appendChild(b); line.appendChild(tm); }
+  if (first) col.appendChild(el('div', 'vname', nick));
+  col.appendChild(line);
+  if (side === 'them') row.appendChild(el('div', 'vav' + (first ? '' : ' ghost'), first ? nick.charAt(0) : ''));
+  row.appendChild(col); box.appendChild(row); box.scrollTop = box.scrollHeight;
+}
 function viewArchive(id) {
-  var box = el('div', 'msgs'); box.style.cssText = 'max-height:50vh;border:1px solid var(--line);border-radius:12px';
-  modal('지난 대화 (읽기 전용)', '열람 기록이 남아요. 보관 기간이 지나면 자동으로 삭제돼요.', function (s, close) { s.appendChild(box); s.appendChild(btn('닫기', '', close)); });
+  openViewer(false, id);
   api('/api/admin/archive?id=' + encodeURIComponent(id)).then(function (d) {
-    if (!d._ok) { box.appendChild(el('div', 'sys', d.error || '불러오지 못했어요')); return; }
-    box.appendChild(el('div', 'sys', d.users.map(function (u) { return u.nick + ' (' + u.id + ')'; }).join(' · ')));
-    d.log.forEach(function (m) { var x = el('div', 'm them', m.nick + ': ' + m.t); x.style.maxWidth = '100%'; box.appendChild(x); });
-    box.appendChild(el('div', 'sys', '대화가 종료된 방이에요'));
+    if (!d._ok) { $('#vMsgs').appendChild(el('div', 'sys', d.error || '불러오지 못했어요')); return; }
+    vHead(d.users); d.log.forEach(function (m) { vAdd(m.nick, m.t, m.ts); });
+    $('#vMsgs').appendChild(el('div', 'sys', '대화가 종료된 방이에요'));
   });
 }
 function watchRoom(id) {
   if (wes) wes.close();
-  var box = el('div', 'msgs'); box.style.cssText = 'max-height:50vh;border:1px solid var(--line);border-radius:12px';
-  function line(nick, t) { var d = el('div', 'm them', nick + ': ' + t); d.style.maxWidth = '100%'; box.appendChild(d); box.scrollTop = box.scrollHeight; }
-  modal('대화 관전 (읽기 전용)', '관전하는 동안 두 이용자 화면에 "관리자가 확인 중" 알림이 표시되고, 열람 기록이 남아요.', function (s, close) {
-    s.appendChild(box); s.appendChild(btn('닫기', '', function () { if (wes) { wes.close(); wes = null; } close(); }));
-  });
+  openViewer(true, id);
   wes = new EventSource('/api/admin/watch?id=' + encodeURIComponent(id));
-  wes.addEventListener('history', function (e) { var d = JSON.parse(e.data); box.appendChild(el('div', 'sys', d.users.map(function (u) { return u.nick + ' (' + u.id + ')'; }).join(' · '))); d.log.forEach(function (m) { line(m.nick, m.t); }); });
-  wes.addEventListener('message', function (e) { var m = JSON.parse(e.data); line(m.nick, m.t); });
-  wes.addEventListener('ended', function () { box.appendChild(el('div', 'sys', '대화가 종료되었어요')); if (wes) { wes.close(); wes = null; } });
+  wes.addEventListener('history', function (e) { var d = JSON.parse(e.data); vHead(d.users); d.log.forEach(function (m) { vAdd(m.nick, m.t, m.ts); }); });
+  wes.addEventListener('message', function (e) { var m = JSON.parse(e.data); vAdd(m.nick, m.t, m.ts); });
+  wes.addEventListener('ended', function () {
+    $('#vMsgs').appendChild(el('div', 'sys', '대화가 종료되었어요')); $('#vMsgs').scrollTop = $('#vMsgs').scrollHeight;
+    $('#vState').textContent = '종료된 대화'; $('#vEnd').classList.add('hide');
+    if (wes) { wes.close(); wes = null; }
+  });
 }
+$('#vBack').onclick = closeViewer;
 function drawAdmin(d) {
   $('#stRooms').textContent = d.rooms.length; $('#stQueue').textContent = d.queue; $('#stOnline').textContent = d.online;
   var box = $('#alist'); box.innerHTML = '';

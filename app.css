@@ -80,3 +80,25 @@ input:focus{border-color:#666;outline:none}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:#fff;color:#090909;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90%}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* 관리자 관전·지난 대화: 카톡처럼 보이는 대화방 */
+.viewer{position:fixed;inset:0;z-index:40;background:var(--bg);display:none;flex-direction:column;max-width:480px;margin:0 auto;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.viewer.on{display:flex;animation:in .2s}
+.viewer .msgs{gap:4px}
+.vrow{display:flex;gap:8px;align-items:flex-start}
+.vrow.me{justify-content:flex-end}
+.vrow.first{margin-top:10px}
+.vcol{display:flex;flex-direction:column;gap:3px;min-width:0;max-width:80%}
+.vrow.me .vcol{align-items:flex-end}
+.vname{font-size:12px;color:var(--mut)}
+.vline{display:flex;align-items:flex-end;gap:6px}
+.vrow .m{max-width:none;align-self:auto}
+.vtime{font-size:10px;color:var(--mut);white-space:nowrap}
+.vav{width:36px;height:36px;border-radius:50%;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;font-size:14px;font-weight:700;flex-shrink:0}
+.vav.ghost{visibility:hidden}
+.vfoot{text-align:center;font-size:12px;color:var(--mut);padding:12px;border-top:1px solid var(--line)}
+
+/* 관리자가 확인 중일 때 채팅방 위쪽에 고정으로 뜨는 안내 (대화 메시지 목록과는 별개) */
+.watchbar{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:600;background:rgba(255,90,79,.14);border-bottom:1px solid rgba(255,90,79,.4);animation:in .3s}
+.watchbar i{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
