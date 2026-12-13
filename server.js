@@ -110,6 +110,8 @@ function dropUser(u) { removeFromQueue(u); const r = rooms.get(userRoom.get(u));
 function kick(u) { dropUser(u); const set = streams.get(u); if (set) { push(u, 'kicked', {}); for (const r of set) r.end(); } }
 
 /* ---------- 정적 파일 ---------- */
+// public 폴더가 있으면 거기서, 없으면(파일을 폴더 없이 올린 경우) 서버 파일과 같은 위치에서 찾아요
+const staticPath = n => { const a = path.join(__dirname, 'public', n); return fs.existsSync(a) ? a : path.join(__dirname, n); };
 const STATIC = { '/': ['index.html', 'text/html; charset=utf-8'], '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/icon-192.png': ['icon-192.png', 'image/png'], '/icon-512.png': ['icon-512.png', 'image/png'], '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'], '/app.css': ['app.css', 'text/css; charset=utf-8'], '/app.js': ['app.js', 'application/javascript; charset=utf-8'] };
 
 const server = http.createServer(async (req, res) => {
@@ -120,7 +122,7 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
     if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
     if (req.method === 'GET' && STATIC[p]) {
-      return fs.readFile(path.join(__dirname, 'public', STATIC[p][0]), (e, d) => { if (e) return json(res, 500, { error: '파일을 읽지 못했어요' }); res.writeHead(200, { 'Content-Type': STATIC[p][1] }); res.end(d); });
+      return fs.readFile(staticPath(STATIC[p][0]), (e, d) => { if (e) return json(res, 500, { error: '파일을 읽지 못했어요' }); res.writeHead(200, { 'Content-Type': STATIC[p][1] }); res.end(d); });
     }
     if (!p.startsWith('/api/')) return json(res, 404, { error: '없는 페이지예요' });
 
