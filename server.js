@@ -4,6 +4,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 
 const PORT = process.env.PORT || 3000;
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+// 끝난 대화를 관리자가 볼 수 있게 보관하는 기간(일). 0이면 보관하지 않아요. 이용자 화면에도 이 기간이 안내돼요.
+const LOG_DAYS = process.env.LOG_DAYS !== undefined ? Math.max(0, Number(process.env.LOG_DAYS) || 0) : 7;
 const ADMIN_ID = process.env.ADMIN_ID || 'admin';
 let ADMIN_PW = process.env.ADMIN_PASSWORD;
 if (!ADMIN_PW) {
@@ -15,11 +17,13 @@ if (!ADMIN_PW) {
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 const DATA = path.join(DATA_DIR, 'data.json');
-let db = { users: {}, blocks: [], reports: [], banIps: {} };
+let db = { users: {}, blocks: [], reports: [], banIps: {}, audit: [], archive: [] };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA, 'utf8'))); } catch (e) {}
 if (!db.salt) db.salt = crypto.randomBytes(8).toString('hex');
 let saveTimer;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => fs.writeFile(DATA, JSON.stringify(db), { mode: 0o600 }, () => {}), 200); }
+function purgeArchive() { const old = Date.now() - LOG_DAYS * 864e5, n = db.archive.length; db.archive = db.archive.filter(a => a.ended > old); if (db.archive.length !== n) save(); }
+purgeArchive(); setInterval(purgeArchive, 3600000).unref();
 const ipOf = u => (db.users[u] || {}).ip;
 // 차단: 상대의 손님 ID, 그리고 상대와 같은 접속 환경(IP 해시)과도 다시 연결되지 않음
 const isBlocked = (a, b) => db.blocks.some(x => (x[0] === a && (x[1] === b || (x[2] && x[2] === ipOf(b)))) || (x[0] === b && (x[1] === a || (x[2] && x[2] === ipOf(a)))));
@@ -75,7 +79,7 @@ setInterval(() => { const old = Date.now() - 30 * 864e5; let ch = false; for (co
 function push(user, event, data) { const set = streams.get(user); if (set) for (const r of set) r.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); }
 const online = () => [...streams.keys()].filter(u => db.users[u] && db.users[u].status === 'approved').length;
 function broadcastOnline() { const n = online(); for (const u of streams.keys()) push(u, 'online', { count: n }); }
-setInterval(() => { for (const set of streams.values()) for (const r of set) r.write(':hb\n\n'); }, 25000).unref();
+setInterval(() => { for (const set of streams.values()) for (const r of set) r.write(':hb\n\n'); for (const rm of rooms.values()) if (rm.watchers) for (const w of rm.watchers) w.write(':hb\n\n'); }, 25000).unref();
 
 function roomView(user) {
   const room = rooms.get(userRoom.get(user)); if (!room) return null;
@@ -84,7 +88,7 @@ function roomView(user) {
 function stateOf(user) {
   const u = db.users[user];
   const mode = userRoom.has(user) ? 'room' : queue.includes(user) ? 'waiting' : 'idle';
-  return { username: user, status: u.status, mode, room: mode === 'room' ? roomView(user) : null, online: online() };
+  return { username: user, status: u.status, mode, room: mode === 'room' ? roomView(user) : null, online: online(), retention: LOG_DAYS };
 }
 
 /* ---------- 매칭 / 방 ---------- */
@@ -92,7 +96,7 @@ function removeFromQueue(u) { const i = queue.indexOf(u); if (i >= 0) queue.spli
 function createRoom(a, b) {
   const id = crypto.randomBytes(12).toString('hex');
   let na = nick(), nb = nick(); while (nb === na) nb = nick();
-  const room = { id, users: [a, b], nick: { [a]: na, [b]: nb }, started: Date.now(), log: [], count: 0 };
+  const room = { id, users: [a, b], nick: { [a]: na, [b]: nb }, started: Date.now(), log: [], all: [], count: 0 };
   rooms.set(id, room); userRoom.set(a, id); userRoom.set(b, id);
   push(a, 'matched', { me: na, peer: nb }); push(b, 'matched', { me: nb, peer: na });
 }
@@ -104,6 +108,8 @@ function tryMatch(u) {
 // 한쪽이 끝내면 두 사람 모두 종료. 어느 쪽도 자동으로 다시 대기열에 들어가지 않아요.
 function endRoom(room, reason, by) {
   if (!rooms.delete(room.id)) return;
+  if (room.watchers) for (const w of room.watchers) { w.write('event: ended\ndata: {}\n\n'); w.end(); }
+  if (LOG_DAYS > 0 && room.all.length) { db.archive.push({ id: room.id.slice(0, 8), users: room.users, nick: room.nick, started: room.started, ended: Date.now(), reason, by, log: room.all }); if (db.archive.length > 1000) db.archive.shift(); save(); }
   for (const u of room.users) { userRoom.delete(u); push(u, 'ended', { reason: by === u ? reason : (reason === 'blocked' ? 'peer' : reason === 'self' ? 'peer' : reason) }); }
 }
 function dropUser(u) { removeFromQueue(u); const r = rooms.get(userRoom.get(u)); if (r) endRoom(r, 'self', u); }
@@ -184,8 +190,9 @@ const server = http.createServer(async (req, res) => {
         const now = Date.now(), t = (sendTimes.get(m) || []).filter(x => now - x < 5000);
         if (t.length >= 8) return json(res, 429, { error: '너무 빨리 보내고 있어요' });
         t.push(now); sendTimes.set(m, t);
-        const msg = { u: m, t: text, ts: now }; room.log.push(msg); if (room.log.length > 50) room.log.shift(); room.count++;
+        const msg = { u: m, t: text, ts: now }; room.log.push(msg); if (room.log.length > 50) room.log.shift(); room.all.push(msg); if (room.all.length > 500) room.all.shift(); room.count++;
         push(m, 'message', { from: 'me', text, ts: now }); push(peer, 'message', { from: 'peer', text, ts: now });
+        if (room.watchers) for (const w of room.watchers) w.write('event: message\ndata: ' + JSON.stringify({ nick: room.nick[m], t: text, ts: now }) + '\n\n');
         return json(res, 200, { ok: true });
       }
       if (key === 'POST /api/room/end') { endRoom(room, 'self', m); return json(res, 200, { ok: true }); }
@@ -207,11 +214,31 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/admin/')) {
       if (!isAdmin) return json(res, 401, { error: '관리자 로그인이 필요해요' });
       if (key === 'POST /api/admin/logout') { adminSessions.delete(cookies(req).adm); setCookie(req, res, 'adm', '', 0); return json(res, 200, { ok: true }); }
+      // 관리자 관전(읽기 전용): 관전 중에는 두 이용자 화면에 "관리자가 확인 중" 알림이 뜨고, 열람 기록이 남아요.
+      if (key === 'GET /api/admin/watch') {
+        const room = rooms.get(new URL(req.url, 'http://x').searchParams.get('id'));
+        if (!room) return json(res, 404, { error: '이미 끝난 방이에요' });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
+        if (!room.watchers) room.watchers = new Set();
+        room.watchers.add(res);
+        db.audit.push({ t: Date.now(), room: room.id.slice(0, 6), users: room.users }); if (db.audit.length > 500) db.audit.shift(); save();
+        res.write('event: history\ndata: ' + JSON.stringify({ users: room.users.map(u => ({ id: u, nick: room.nick[u] })), log: room.log.map(m => ({ nick: room.nick[m.u], t: m.t, ts: m.ts })) }) + '\n\n');
+        if (room.watchers.size === 1) for (const u of room.users) push(u, 'admin', { watching: true });
+        req.on('close', () => { room.watchers.delete(res); if (!room.watchers.size && rooms.has(room.id)) for (const u of room.users) push(u, 'admin', { watching: false }); });
+        return;
+      }
+      if (key === 'GET /api/admin/archive') {
+        const a = db.archive.find(x => x.id === new URL(req.url, 'http://x').searchParams.get('id'));
+        if (!a) return json(res, 404, { error: '보관 기간이 지났거나 없는 방이에요' });
+        db.audit.push({ t: Date.now(), room: a.id, users: a.users, kind: 'archive' }); save();
+        return json(res, 200, { users: a.users.map(u => ({ id: u, nick: a.nick[u] })), ended: a.ended, log: a.log.map(m => ({ nick: a.nick[m.u], t: m.t, ts: m.ts })) });
+      }
       if (key === 'GET /api/admin/overview') {
         const users = Object.entries(db.users).map(([username, v]) => ({ username, status: v.status, created: v.created }));
         return json(res, 200, {
           online: online(), queue: queue.length, users,
           reports: db.reports.filter(r => r.open).map(r => ({ id: r.id, reporter: r.reporter, target: r.target, reason: r.reason, time: r.time, log: r.log.map(l => ({ u: l.u, t: l.t })) })),
+          archive: db.archive.slice(-100).reverse().map(a => ({ id: a.id, users: a.users, ended: a.ended, reason: a.reason, count: a.log.length })), // 내용 없이 목록만
           rooms: [...rooms.values()].map(r => ({ id: r.id, users: r.users, started: r.started, count: r.count })) // 대화 내용은 포함하지 않음
         });
       }

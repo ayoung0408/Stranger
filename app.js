@@ -2,7 +2,7 @@
 'use strict';
 var $ = function (s) { return document.querySelector(s); };
 var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
-var me = null, es = null, endedReason = null, tab = 'reports', poll = null;
+var me = null, es = null, endedReason = null, tab = 'reports', poll = null, wes = null;
 
 function api(p, b) {
   var o = { credentials: 'same-origin' };
@@ -18,7 +18,7 @@ function modal(title, text, build) {
   build(s, function () { $('#ov').classList.remove('on'); });
   $('#ov').classList.add('on');
 }
-$('#ov').addEventListener('click', function (e) { if (e.target.id === 'ov') $('#ov').classList.remove('on'); });
+$('#ov').addEventListener('click', function (e) { if (e.target.id === 'ov') { $('#ov').classList.remove('on'); if (wes) { wes.close(); wes = null; } } });
 function btn(label, cls, fn) { var b = el('button', cls, label); b.onclick = fn; return b; }
 
 function page(n) { $$('.page').forEach(function (p) { p.classList.remove('on'); }); $('#p-' + n).classList.add('on'); }
@@ -26,7 +26,12 @@ function view(n) { ['blocked', 'start'].forEach(function (v) { $('#v-' + v).clas
 function setOnline(n) { $$('.online').forEach(function (e) { e.textContent = n; }); }
 
 /* ---------- 화면 결정 ---------- */
+function setRet(n) {
+  var t = '안전을 위해 관리자가 대화를 확인할 수 있고' + (n > 0 ? ', 대화 내용은 최대 ' + n + '일간 보관돼요' : ', 대화 내용은 저장되지 않아요');
+  $('#retLi').textContent = t; $('#retHint').textContent = t;
+}
 function render() {
+  if (me && me.retention !== undefined) setRet(me.retention);
   if (location.hash === '#admin') { stopPoll(); return showAdmin(); }
   stopPoll(); $('#homeErr').textContent = '';
   if (!me || !me.username) { page('home'); return view('start'); }
@@ -50,6 +55,11 @@ function connect() {
   es.addEventListener('matched', function (e) { var d = JSON.parse(e.data); endedReason = null; me.mode = 'room'; me.room = { me: d.me, peer: d.peer, log: [] }; render(); });
   es.addEventListener('message', function (e) { var d = JSON.parse(e.data); addMsg(d.from === 'me' ? 'me' : 'them', d.text); });
   es.addEventListener('ended', function (e) { endedReason = JSON.parse(e.data).reason; me.mode = 'idle'; me.room = null; render(); });
+  es.addEventListener('admin', function (e) {
+    var d = JSON.parse(e.data), box = $('#msgs');
+    if (!$('#p-chat').classList.contains('on')) return;
+    box.appendChild(el('div', 'sys', d.watching ? '관리자가 이 대화를 확인하고 있어요' : '관리자가 확인을 마쳤어요')); box.scrollTop = box.scrollHeight;
+  });
   es.addEventListener('kicked', function () { if (es) es.close(); me = { username: 'x', status: 'suspended' }; render(); });
 }
 function boot() {
@@ -133,10 +143,32 @@ $('#tabs').addEventListener('click', function (e) {
 var statusKo = { approved: '승인', pending: '대기', suspended: '정지' };
 function fmt(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
 function act(path, body) { api(path, body).then(function (d) { if (!d._ok) toast(d.error || '실패했어요'); showAdmin(); }); }
+function viewArchive(id) {
+  var box = el('div', 'msgs'); box.style.cssText = 'max-height:50vh;border:1px solid var(--line);border-radius:12px';
+  modal('지난 대화 (읽기 전용)', '열람 기록이 남아요. 보관 기간이 지나면 자동으로 삭제돼요.', function (s, close) { s.appendChild(box); s.appendChild(btn('닫기', '', close)); });
+  api('/api/admin/archive?id=' + encodeURIComponent(id)).then(function (d) {
+    if (!d._ok) { box.appendChild(el('div', 'sys', d.error || '불러오지 못했어요')); return; }
+    box.appendChild(el('div', 'sys', d.users.map(function (u) { return u.nick + ' (' + u.id + ')'; }).join(' · ')));
+    d.log.forEach(function (m) { var x = el('div', 'm them', m.nick + ': ' + m.t); x.style.maxWidth = '100%'; box.appendChild(x); });
+    box.appendChild(el('div', 'sys', '대화가 종료된 방이에요'));
+  });
+}
+function watchRoom(id) {
+  if (wes) wes.close();
+  var box = el('div', 'msgs'); box.style.cssText = 'max-height:50vh;border:1px solid var(--line);border-radius:12px';
+  function line(nick, t) { var d = el('div', 'm them', nick + ': ' + t); d.style.maxWidth = '100%'; box.appendChild(d); box.scrollTop = box.scrollHeight; }
+  modal('대화 관전 (읽기 전용)', '관전하는 동안 두 이용자 화면에 "관리자가 확인 중" 알림이 표시되고, 열람 기록이 남아요.', function (s, close) {
+    s.appendChild(box); s.appendChild(btn('닫기', '', function () { if (wes) { wes.close(); wes = null; } close(); }));
+  });
+  wes = new EventSource('/api/admin/watch?id=' + encodeURIComponent(id));
+  wes.addEventListener('history', function (e) { var d = JSON.parse(e.data); box.appendChild(el('div', 'sys', d.users.map(function (u) { return u.nick + ' (' + u.id + ')'; }).join(' · '))); d.log.forEach(function (m) { line(m.nick, m.t); }); });
+  wes.addEventListener('message', function (e) { var m = JSON.parse(e.data); line(m.nick, m.t); });
+  wes.addEventListener('ended', function () { box.appendChild(el('div', 'sys', '대화가 종료되었어요')); if (wes) { wes.close(); wes = null; } });
+}
 function drawAdmin(d) {
   $('#stRooms').textContent = d.rooms.length; $('#stQueue').textContent = d.queue; $('#stOnline').textContent = d.online;
   var box = $('#alist'); box.innerHTML = '';
-  var L = tab === 'reports' ? d.reports : tab === 'rooms' ? d.rooms : d.users;
+  var L = tab === 'reports' ? d.reports : tab === 'rooms' ? d.rooms : tab === 'archive' ? d.archive : d.users;
   if (!L.length) { box.appendChild(el('div', 'empty', '표시할 항목이 없어요.')); return; }
   L.forEach(function (it) {
     var r = el('div', 'row'), info = el('div'), p = el('p'), sm = el('small'), rb = el('div', 'rb');
@@ -145,8 +177,13 @@ function drawAdmin(d) {
       sm.style.whiteSpace = 'pre-wrap';
       rb.appendChild(btn('대상 정지', 'btn-danger', function () { act('/api/admin/user', { username: it.target, action: 'suspend' }); act('/api/admin/report', { id: it.id }); }));
       rb.appendChild(btn('처리 완료', '', function () { act('/api/admin/report', { id: it.id }); }));
+    } else if (tab === 'archive') {
+      var why = { self: '이용자가 종료', blocked: '차단으로 종료', disconnect: '연결 끊김', admin: '관리자가 종료' };
+      p.textContent = '방 ' + it.id.slice(0, 6) + ' · ' + fmt(it.ended); sm.textContent = it.users.join(' · ') + ' · 메시지 ' + it.count + '개 · ' + (why[it.reason] || '종료');
+      rb.appendChild(btn('보기', '', function () { viewArchive(it.id); }));
     } else if (tab === 'rooms') {
       p.textContent = '방 ' + it.id.slice(0, 6); sm.textContent = it.users.join(' · ') + ' · 시작 ' + fmt(it.started) + ' · 메시지 ' + it.count + '개';
+      rb.appendChild(btn('관전', '', function () { watchRoom(it.id); }));
       rb.appendChild(btn('종료', 'btn-danger', function () { act('/api/admin/room', { id: it.id }); }));
     } else {
       p.textContent = '손님 ' + it.username.slice(2); p.appendChild(el('span', 'tag', statusKo[it.status] || it.status)); sm.textContent = '첫 접속 ' + fmt(it.created);
